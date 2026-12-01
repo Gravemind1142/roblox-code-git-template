@@ -1,0 +1,7 @@
+# LF everywhere, whatever core.autocrlf says: StyLua and the CI runners expect LF, and Studio
+# reads either.
+* text=auto eol=lf
+
+# Binary Roblox files, should any be committed.
+*.rbxl binary
+*.rbxm binary

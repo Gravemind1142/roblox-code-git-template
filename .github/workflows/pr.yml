@@ -1,0 +1,73 @@
+# Every PR (docs/architecture.md §7.1). main.yml reuses it to re-run the checks on merge.
+name: PR
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: Roblox/setup-foreman@v3
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          allow-external-github-orgs: true
+
+      - name: Install Lute packages
+        run: lute pkg install --vendor
+
+      - name: Format
+        run: stylua --check src tests deploy .lute
+
+      # The same command developers run (.lute/).
+      - name: Lint and type check
+        run: lute analyze
+
+      - name: Build the place
+        run: rojo build default.project.json -o build/place.rbxl
+
+      - name: Build the managed containers
+        uses: Gravemind1142/rbxm-delivery/publish@v0.2.0
+        with:
+          channel: dev-latest
+          allowed-refs: refs/heads/main
+          release: false
+
+      # The Stable patch must bundle into one task source under 1 MiB, place-stage's prelude
+      # included (docs/architecture.md §7.2); 1,000,000 bytes leaves room for it.
+      - name: Bundle the Stable patch script
+        run: |
+          darklua process deploy/patch.luau build/patch.luau --config deploy/.darklua.json
+          size="$(wc -c < build/patch.luau)"
+          echo "build/patch.luau: $size bytes"
+          if [ "$size" -gt 1000000 ]; then
+            echo "::error::build/patch.luau is $size bytes; a task source must stay under 1 MiB"
+            exit 1
+          fi
+
+      - name: Build the tests
+        run: rojo build test.project.json -o build/test.rbxm
+
+      # Needs the Test place (docs/guides/setting-up-places.md): the TEST_PLACE repo variable ("<universeId>/<placeId>") and
+      # the TEST_KEY secret. Until those are set up, the step is skipped with a warning.
+      - name: Run the tests (studio-run --cloud)
+        env:
+          TEST_KEY: ${{ secrets.TEST_KEY }}
+          TEST_PLACE: ${{ vars.TEST_PLACE }}
+        run: |
+          if [ -z "$TEST_KEY" ] || [ -z "$TEST_PLACE" ]; then
+            echo "::warning::Tests skipped: set TEST_PLACE and TEST_KEY (docs/guides/setting-up-places.md)"
+            exit 0
+          fi
+          case "$TEST_PLACE" in
+            */*) ;;
+            *) echo "::error::TEST_PLACE must be <universeId>/<placeId>"; exit 1 ;;
+          esac
+          studio-run run tests/run.luau --cloud --input build=build/test.rbxm --api-key-env TEST_KEY \
+            --universe-id "${TEST_PLACE%%/*}" --place-id "${TEST_PLACE#*/}" --timeout 300

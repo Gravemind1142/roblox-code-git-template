@@ -1,0 +1,6 @@
+{
+  "languageMode": "strict",
+  "aliases": {
+    "rbxmApply": "../.lpm/rbxmApply@v0.2.0"
+  }
+}

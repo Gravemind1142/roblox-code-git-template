@@ -1,0 +1,25 @@
+{
+  "name": "analysis",
+  "emitLegacyScripts": false,
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Shared": { "$path": "src/shared" },
+      "Client": { "$path": "src/client" }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "Server": { "$path": "src/server" }
+    },
+    "ServerStorage": {
+      "$className": "ServerStorage",
+      "Tests": {
+        "$className": "Folder",
+        "TestRunner": { "$path": "tests/TestRunner.luau" },
+        "unit": { "$path": "tests/unit" },
+        "server": { "$path": "tests/server" }
+      }
+    }
+  }
+}

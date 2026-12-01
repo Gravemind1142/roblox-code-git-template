@@ -1,0 +1,15 @@
+# place-stage promote config: copy one Stable version to Prod and publish it as is
+# (docs/architecture.md §7.3). No patch: Prod gets exactly the bytes Stable was tested with.
+#
+# [from] has no version on purpose: release-prod.yml passes the Stable version being
+# released with --from-version, read from that Stable release's report.
+#
+# The places come from the environment, as "<universeId>/<placeId>": the STABLE_PLACE and
+# PROD_PLACE repo variables in CI, .env locally.
+
+[from]
+place = "${STABLE_PLACE}"
+
+[to]
+place = "${PROD_PLACE}"
+publish = true

@@ -1,0 +1,101 @@
+# Release to Prod (docs/architecture.md §7.3): copy the exact Stable version a Stable release
+# recorded to Prod, and publish it as is, with `place-stage promote deploy/prod.toml`. Only
+# when deploys go to Stable (DEPLOY_TO=stable): otherwise there's no Stable, and Deploy
+# publishes Prod itself (docs/guides/choosing-stages.md).
+#
+# Rollback: run it again with an older Stable release. To re-publish an earlier Prod version
+# instead, use `place-stage rollback` (docs/guides/releasing.md).
+#
+# Needs: the `prod` environment with required reviewers (the release owner) and the PROD_KEY
+# secret, and the STABLE_PLACE and PROD_PLACE repo variables ("<universeId>/<placeId>"),
+# which deploy/prod.toml reads.
+name: Release Prod
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: The Stable release to ship, e.g. stable-v42 (made by deploy.yml)
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-prod
+  cancel-in-progress: false
+
+jobs:
+  # Fails before the release job waits for approval.
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check there's a Stable stage
+        env:
+          DEPLOY_TO: ${{ vars.DEPLOY_TO }}
+        run: |
+          if [ "$DEPLOY_TO" != "stable" ]; then
+            echo "::error::Deploys go straight to Prod (DEPLOY_TO isn't stable), so there's no Stable to release from: run Deploy instead"
+            exit 1
+          fi
+
+  release:
+    needs: check
+    runs-on: ubuntu-latest
+    environment: prod
+    permissions:
+      contents: write # attach the Prod report to the Stable release
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: Roblox/setup-foreman@v3
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          allow-external-github-orgs: true
+
+      - name: Read the Stable release
+        id: stable
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+          STABLE_PLACE: ${{ vars.STABLE_PLACE }}
+        run: |
+          case "$RELEASE" in
+            stable-v*) ;;
+            *) echo "::error::'$RELEASE' isn't a Stable release (stable-v<N>)"; exit 1 ;;
+          esac
+          mkdir -p build
+          gh release download "$RELEASE" --pattern deploy.json --dir build
+          record=build/deploy.json
+          if [ "$(jq -r '.stage' "$record")" != "stable" ] || [ "$(jq -r '.published' "$record")" != "true" ]; then
+            echo "::error::$RELEASE's record isn't a published Stable deploy"
+            exit 1
+          fi
+          # The version must come from the Stable place this run releases from.
+          deployed="$(jq -r '.place' "$record")"
+          if [ "$deployed" != "$STABLE_PLACE" ]; then
+            echo "::error::$RELEASE deployed $deployed, but STABLE_PLACE is '$STABLE_PLACE'"
+            exit 1
+          fi
+          version="$(jq -r '.version' "$record")"
+          echo "Releasing Stable version $version ($RELEASE) to Prod."
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Promote Stable to Prod
+        env:
+          PROD_KEY: ${{ secrets.PROD_KEY }}
+          STABLE_PLACE: ${{ vars.STABLE_PLACE }}
+          PROD_PLACE: ${{ vars.PROD_PLACE }}
+        run: |
+          place-stage promote deploy/prod.toml --from-version "${{ steps.stable.outputs.version }}" \
+            --api-key-env PROD_KEY --report build/prod-report.json
+
+      - name: Record the release
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          [ -f build/prod-report.json ] || exit 0
+          cp build/prod-report.json "build/prod-report-${{ github.run_number }}.json"
+          gh release upload "$RELEASE" "build/prod-report-${{ github.run_number }}.json"

@@ -1,0 +1,25 @@
+{
+  "name": "TestBuild",
+  "emitLegacyScripts": false,
+  "tree": {
+    "$className": "Folder",
+    "ReplicatedStorage": {
+      "$className": "Folder",
+      "Shared": { "$path": "src/shared" },
+      "Client": { "$path": "src/client" }
+    },
+    "ServerScriptService": {
+      "$className": "Folder",
+      "Server": { "$path": "src/server" }
+    },
+    "ServerStorage": {
+      "$className": "Folder",
+      "Tests": {
+        "$className": "Folder",
+        "TestRunner": { "$path": "tests/TestRunner.luau" },
+        "unit": { "$path": "tests/unit" },
+        "server": { "$path": "tests/server" }
+      }
+    }
+  }
+}

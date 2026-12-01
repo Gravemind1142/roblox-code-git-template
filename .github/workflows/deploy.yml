@@ -1,0 +1,132 @@
+# Deploy (docs/architecture.md §7.2): publish the managed code from one main commit to the stage
+# the DEPLOY_TO repo variable names: "prod" (the default), or "stable" once there's a Stable
+# place (docs/guides/choosing-stages.md). With DEV_PLACE set, it copies Dev to that stage and
+# patches the code in; without it, it patches the code into the stage's own latest version.
+# Each deploy is recorded as a `<stage>-v<N>` GitHub release.
+#
+# Needs: the environment named by DEPLOY_TO (`stable` or `prod`) with its key secret
+# (STABLE_KEY or PROD_KEY), and the repo variables for its place (STABLE_PLACE or PROD_PLACE)
+# and, optionally, DEV_PLACE ("<universeId>/<placeId>").
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Commit on main to deploy (default: the latest main commit whose Main run passed)
+        required: false
+  # Turn on once the places and key are set up:
+  # schedule:
+  #   - cron: "0 6 * * 1-5"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  # Picks the stage before the deploy job enters its environment, so a bad DEPLOY_TO fails
+  # here and never waits for an approval.
+  stage:
+    runs-on: ubuntu-latest
+    outputs:
+      name: ${{ steps.stage.outputs.name }}
+    steps:
+      - id: stage
+        env:
+          DEPLOY_TO: ${{ vars.DEPLOY_TO }}
+        run: |
+          stage="${DEPLOY_TO:-prod}"
+          case "$stage" in
+            stable|prod) ;;
+            *) echo "::error::DEPLOY_TO must be 'stable' or 'prod', not '$stage'"; exit 1 ;;
+          esac
+          echo "Deploying to $stage."
+          echo "name=$stage" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: stage
+    runs-on: ubuntu-latest
+    environment: ${{ needs.stage.outputs.name }}
+    permissions:
+      contents: write # the release that records the deploy
+      actions: read # find the latest green main
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Pick the commit
+        id: commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_COMMIT: ${{ inputs.commit }}
+        run: |
+          if [ -n "$INPUT_COMMIT" ]; then
+            sha="$(git rev-parse --verify "$INPUT_COMMIT^{commit}")"
+          else
+            sha="$(gh run list --workflow main.yml --branch main --status success --limit 1 \
+              --json headSha --jq '.[0].headSha')"
+          fi
+          if [ -z "$sha" ]; then
+            echo "::error::No commit to deploy: no successful Main run yet"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$sha" origin/main; then
+            echo "::error::$sha is not on main; only main ships"
+            exit 1
+          fi
+          # Build, bundle and configure everything from that commit, as it was reviewed.
+          git checkout --detach "$sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - uses: Roblox/setup-foreman@v3
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          allow-external-github-orgs: true
+
+      - name: Install Lute packages
+        run: lute pkg install --vendor
+
+      # Only the stage's own key is passed: the other is empty.
+      - name: Deploy
+        env:
+          DEPLOY_TO: ${{ needs.stage.outputs.name }}
+          DEV_PLACE: ${{ vars.DEV_PLACE }}
+          STABLE_PLACE: ${{ vars.STABLE_PLACE }}
+          PROD_PLACE: ${{ vars.PROD_PLACE }}
+          STABLE_KEY: ${{ needs.stage.outputs.name == 'stable' && secrets.STABLE_KEY || '' }}
+          PROD_KEY: ${{ needs.stage.outputs.name == 'prod' && secrets.PROD_KEY || '' }}
+        run: lute deploy --commit "${{ steps.commit.outputs.sha }}" --force
+
+      - name: Record the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          record=build/deploy.json
+          stage="$(jq -r '.stage' "$record")"
+          version="$(jq -r '.version' "$record")"
+          title="$(jq -r 'if .stage == "prod" then "Prod" else "Stable" end' "$record")"
+          {
+            if [ "$(jq -r '.mode' "$record")" = "dev" ]; then
+              echo "$title version $version, from Dev $(jq -r '.from' "$record")."
+            else
+              echo "$title version $version: code only, patched into $title's previous version."
+            fi
+            echo
+            echo "Managed code: $SHA."
+            echo "Patch: $(jq -r '.patch' "$record")"
+          } > build/release-notes.md
+          gh release create "$stage-v$version" --target "$SHA" --title "$title $version" \
+            --notes-file build/release-notes.md build/deploy.json build/deploy-report.json build/build.json
+
+      - name: Keep the report of a failed deploy
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: deploy-report
+          path: build/deploy-report.json
+          if-no-files-found: ignore

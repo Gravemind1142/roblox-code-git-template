@@ -1,0 +1,5 @@
+{
+  "project": "default.project.json",
+  "containers": ["ReplicatedStorage/Shared", "ReplicatedStorage/Client", "ServerScriptService/Server"],
+  "buildInfoModule": "ReplicatedStorage/Shared/BuildInfo"
+}

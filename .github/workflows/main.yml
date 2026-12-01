@@ -1,0 +1,37 @@
+# Merge to main (docs/architecture.md §7.1): re-run the PR checks, then publish the managed
+# containers to the rolling dev-latest release for rbxm-pull.
+name: Main
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/pr.yml
+    secrets: inherit
+
+  publish:
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: rbxm-publish-dev-latest
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: Roblox/setup-foreman@v3
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          allow-external-github-orgs: true
+
+      - name: Publish to dev-latest
+        uses: Gravemind1142/rbxm-delivery/publish@v0.2.0
+        with:
+          channel: dev-latest
+          allowed-refs: refs/heads/main

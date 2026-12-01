@@ -1,0 +1,11 @@
+# Every tool, pinned by exact version. `foreman install` puts them on PATH.
+[tools]
+rojo = { github = "rojo-rbx/rojo", version = "=7.7.1" }
+lute = { github = "luau-lang/lute", version = "=1.0.1-nightly.20261120" }
+stylua = { github = "JohnnyMorganz/StyLua", version = "=2.6.0" }
+selene = { github = "Kampfkarren/selene", version = "=0.32.0" }
+luau-lsp = { github = "JohnnyMorganz/luau-lsp", version = "=1.70.1" }
+darklua = { github = "seaofvoices/darklua", version = "=0.19.0" }
+studio-run = { github = "Gravemind1142/studio-run", version = "=0.2.1" }
+rbxm-publish = { github = "Gravemind1142/rbxm-delivery", version = "=0.2.0" }
+place-stage = { github = "Gravemind1142/place-stage", version = "=0.2.0" }

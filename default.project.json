@@ -1,0 +1,25 @@
+{
+  "name": "roblox-code-git-template",
+  "emitLegacyScripts": false,
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "$ignoreUnknownInstances": true,
+      "Shared": { "$path": "src/shared" },
+      "Client": { "$path": "src/client" },
+      "Content": { "$className": "Folder", "$ignoreUnknownInstances": true }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "$ignoreUnknownInstances": true,
+      "Server": { "$path": "src/server" },
+      "Content": { "$className": "Folder", "$ignoreUnknownInstances": true }
+    },
+    "ServerStorage": {
+      "$className": "ServerStorage",
+      "$ignoreUnknownInstances": true,
+      "Content": { "$className": "Folder", "$ignoreUnknownInstances": true }
+    }
+  }
+}

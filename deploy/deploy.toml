@@ -1,0 +1,28 @@
+# place-stage promote config for a deploy with a Dev place: copy Dev to the deploy's target
+# unchanged, then patch the target in one task (docs/architecture.md §7.2). The patch's save
+# publishes, so this is the release of that stage.
+#
+# The places come from the environment, as "<universeId>/<placeId>". DEV_PLACE is the repo
+# variable (.env locally). TARGET_PLACE is set by `lute deploy` from DEPLOY_TO: STABLE_PLACE
+# or PROD_PLACE. An unset variable is an error, never a fallback.
+#
+# Without DEV_PLACE, `lute deploy` doesn't use this file: it patches the target's own latest
+# version with the same script and allowed refs (.lute/deploy.luau).
+#
+# Before running, `lute deploy` builds the inputs and the bundled script:
+#   rbxm-publish build --out build
+#   rbxm-publish verify --dir build --allowed-ref refs/heads/main
+#   darklua process deploy/patch.luau build/patch.luau --config deploy/.darklua.json
+
+[from]
+place = "${DEV_PLACE}"
+version = "latest"
+
+[to]
+place = "${TARGET_PLACE}"
+
+[patch]
+script = "build/patch.luau"
+inputs = { managed = "build/managed.rbxm", manifest = "build/build.json" }
+args = { allowedRefs = "refs/heads/main" }
+timeout = 240
