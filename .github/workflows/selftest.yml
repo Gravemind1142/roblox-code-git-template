@@ -1,0 +1,194 @@
+# Template self-test: checks the template itself works end to end, against scratch places.
+# It runs the PR checks (with the cloud tests), then deploys in each of the four setups from
+# docs/guides/choosing-stages.md, one at a time with a cooldown between them, so the Open Cloud
+# calls stay under Roblox's rate limits:
+#
+#   code-prod    Code -> Prod           lute deploy, no DEV_PLACE, DEPLOY_TO=prod
+#   dev-prod     Dev -> Prod            lute deploy, DEV_PLACE,    DEPLOY_TO=prod
+#   code-stable  Code -> Stable -> Prod lute deploy, no DEV_PLACE, DEPLOY_TO=stable; lute release-prod
+#   dev-stable   Dev -> Stable -> Prod  lute deploy, DEV_PLACE,    DEPLOY_TO=stable; lute release-prod
+#
+# It sets DEPLOY_TO and DEV_PLACE itself for each setup, so the repo's own settings don't
+# change. It runs the lute commands that Deploy and Release Prod run, but not those workflows'
+# GitHub steps (picking the commit, recording releases), and it creates no releases.
+#
+# Every place here publishes, so they must all be scratch places. Needs the repo variables
+# TEST_PLACE, DEV_PLACE, STABLE_PLACE and PROD_PLACE, and the repo secrets TEST_KEY, STABLE_KEY
+# and PROD_KEY, with each key holding the scopes of every setup it's used in.
+#
+# Only runs in the template's own repo: a project made from the template never runs it, and can
+# delete this file.
+name: Template self-test
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Which part to run
+        type: choice
+        default: all
+        options: [all, checks, code-prod, dev-prod, code-stable, dev-stable]
+      cooldown:
+        description: Seconds to wait before each step that calls Open Cloud
+        default: "300"
+
+permissions:
+  contents: read
+
+# Never alongside a real deploy: they'd share keys and rate limits.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.repository == 'Gravemind1142/roblox-code-git-template' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      checks: ${{ steps.plan.outputs.checks }}
+      setups: ${{ steps.plan.outputs.setups }}
+    steps:
+      - id: plan
+        env:
+          ONLY: ${{ inputs.only }}
+          COOLDOWN: ${{ inputs.cooldown }}
+          TEST_PLACE: ${{ vars.TEST_PLACE }}
+          DEV_PLACE: ${{ vars.DEV_PLACE }}
+          STABLE_PLACE: ${{ vars.STABLE_PLACE }}
+          PROD_PLACE: ${{ vars.PROD_PLACE }}
+          HAS_TEST_KEY: ${{ secrets.TEST_KEY != '' }}
+          HAS_STABLE_KEY: ${{ secrets.STABLE_KEY != '' }}
+          HAS_PROD_KEY: ${{ secrets.PROD_KEY != '' }}
+        run: |
+          case "$COOLDOWN" in
+            ''|*[!0-9]*) echo "::error::cooldown must be a whole number of seconds, not '$COOLDOWN'"; exit 1 ;;
+          esac
+
+          # Fail here, before anything calls Open Cloud, if a setting is missing.
+          missing=""
+          for name in TEST_PLACE DEV_PLACE STABLE_PLACE PROD_PLACE; do
+            value="${!name}"
+            case "$value" in
+              */*) ;;
+              "") missing="$missing $name(variable)" ;;
+              *) echo "::error::$name must be <universeId>/<placeId>"; exit 1 ;;
+            esac
+          done
+          [ "$HAS_TEST_KEY" = true ] || missing="$missing TEST_KEY(secret)"
+          [ "$HAS_STABLE_KEY" = true ] || missing="$missing STABLE_KEY(secret)"
+          [ "$HAS_PROD_KEY" = true ] || missing="$missing PROD_KEY(secret)"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing:$missing. Places are repo variables, keys are repo secrets."
+            exit 1
+          fi
+
+          setups='[
+            {"id": "code-prod",   "title": "Code -> Prod",           "deployTo": "prod",   "dev": false},
+            {"id": "dev-prod",    "title": "Dev -> Prod",            "deployTo": "prod",   "dev": true},
+            {"id": "code-stable", "title": "Code -> Stable -> Prod", "deployTo": "stable", "dev": false},
+            {"id": "dev-stable",  "title": "Dev -> Stable -> Prod",  "deployTo": "stable", "dev": true}
+          ]'
+          if [ "$ONLY" = all ] || [ "$ONLY" = checks ]; then checks=true; else checks=false; fi
+          case "$ONLY" in
+            all) ;;
+            checks) setups='[]' ;;
+            *) setups="$(jq --arg id "$ONLY" '[.[] | select(.id == $id)]' <<< "$setups")" ;;
+          esac
+          # Every setup waits first, except one that runs first with nothing before it.
+          first_wait=$([ "$checks" = true ] && echo "$COOLDOWN" || echo 0)
+          setups="$(jq -c --argjson cooldown "$COOLDOWN" --argjson first "$first_wait" \
+            'to_entries | map(.value + {wait: (if .key == 0 then $first else $cooldown end), cooldown: $cooldown})' \
+            <<< "$setups")"
+          echo "checks=$checks" >> "$GITHUB_OUTPUT"
+          echo "setups=$setups" >> "$GITHUB_OUTPUT"
+          echo "Checks: $checks"
+          jq -r '.[] | "\(.title): wait \(.wait)s"' <<< "$setups"
+
+  checks:
+    needs: plan
+    if: needs.plan.outputs.checks == 'true'
+    uses: ./.github/workflows/pr.yml
+    secrets: inherit
+
+  # One setup at a time, in order. A failed setup doesn't stop the later ones, so one run
+  # shows every result.
+  deploy:
+    needs: [plan, checks]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.setups != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        setup: ${{ fromJSON(needs.plan.outputs.setups) }}
+    name: ${{ matrix.setup.title }}
+    steps:
+      - name: Cool down
+        if: matrix.setup.wait > 0
+        run: sleep ${{ matrix.setup.wait }}
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: Roblox/setup-foreman@v3
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          allow-external-github-orgs: true
+
+      - name: Install Lute packages
+        run: lute pkg install --vendor
+
+      # As in deploy.yml: only the stage's own key.
+      - name: Deploy (${{ matrix.setup.title }})
+        env:
+          DEPLOY_TO: ${{ matrix.setup.deployTo }}
+          DEV_PLACE: ${{ matrix.setup.dev && vars.DEV_PLACE || '' }}
+          STABLE_PLACE: ${{ vars.STABLE_PLACE }}
+          PROD_PLACE: ${{ vars.PROD_PLACE }}
+          STABLE_KEY: ${{ matrix.setup.deployTo == 'stable' && secrets.STABLE_KEY || '' }}
+          PROD_KEY: ${{ matrix.setup.deployTo == 'prod' && secrets.PROD_KEY || '' }}
+        run: lute deploy --commit "$GITHUB_SHA" --force
+
+      - name: Cool down before releasing
+        if: matrix.setup.deployTo == 'stable'
+        run: sleep ${{ matrix.setup.cooldown }}
+
+      # As in release-prod.yml, releasing the Stable version just deployed (build/deploy.json).
+      - name: Release Stable to Prod
+        if: matrix.setup.deployTo == 'stable'
+        env:
+          DEPLOY_TO: stable
+          STABLE_PLACE: ${{ vars.STABLE_PLACE }}
+          PROD_PLACE: ${{ vars.PROD_PLACE }}
+          PROD_KEY: ${{ secrets.PROD_KEY }}
+        run: lute release-prod
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### ${{ matrix.setup.title }}"
+            for file in build/deploy.json build/prod-report.json; do
+              [ -f "$file" ] || continue
+              echo
+              echo "\`$file\`:"
+              echo '```json'
+              cat "$file"
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: selftest-${{ matrix.setup.id }}
+          path: |
+            build/build.json
+            build/deploy.json
+            build/deploy-report.json
+            build/target-snapshot.json
+            build/prod-report.json
+          if-no-files-found: ignore
