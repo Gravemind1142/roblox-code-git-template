@@ -19,7 +19,7 @@ lute tests      # run the tests in a hidden Studio
 2. Rename the project from `roblox-code-git-template` to your game's name in
    `default.project.json`, `pkg.luau` and this README.
 3. Delete what belongs to the template itself: `.github/workflows/selftest.yml`,
-   `.github/CODEOWNERS`, `CONTRIBUTING.md` and `SECURITY.md`. `LICENSE` is the template's MIT
+   `CONTRIBUTING.md` and `SECURITY.md`. `LICENSE` is the template's MIT
    license: the code you keep from the template stays under it, and your own work is yours to
    license as you choose.
 4. Follow [getting started](docs/guides/getting-started.md), then
