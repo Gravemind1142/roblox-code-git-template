@@ -30,7 +30,7 @@ on:
         options: [all, checks, code-prod, dev-prod, code-stable, dev-stable]
       cooldown:
         description: Seconds to wait before each step that calls Open Cloud
-        default: "300"
+        default: "120"
 
 permissions:
   contents: read
