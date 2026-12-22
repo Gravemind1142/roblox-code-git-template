@@ -30,6 +30,35 @@ and **Connect** from the Rojo plugin. Rojo syncs the three managed containers in
 as you edit. Play the place to see `Hello world from the server!` and
 `Hello world from the client!` in the output.
 
+### Test against Dev before merging
+
+With a Dev place, you can try your branch against Dev's current level and art before it reaches
+`main`. Set `DEV_PLACE` and `DEV_KEY` in `.env` ([setting up places](setting-up-places.md#add-dev)),
+then:
+
+```sh
+lute clone-dev --open
+rojo serve
+```
+
+The first downloads Dev's latest saved version to `build/dev.rbxl`, if you don't have it
+already, and opens it in Studio. **Connect** from the Rojo plugin to replace the copy's code
+with yours, and play. Without `--open` it only downloads.
+
+- The copy is a local file: nothing you do in it reaches Dev, unless you publish it there
+  yourself.
+- Someone has to save Dev for its newest edits to be in the copy: in Team Create, autosave lags
+  by minutes.
+- If you save changes to the copy, `lute clone-dev` keeps them. Once Dev has a newer version it
+  stops instead of replacing the file: move it to keep your changes, or pass `--force` to
+  discard them.
+- It isn't Dev's experience, so DataStores and anything else tied to the universe don't work as
+  they do in Dev.
+- Keep it private: it's the whole game. Git ignores it.
+
+Without a key, someone with access to Dev can open it in Studio and use **File → Download a
+Copy** instead.
+
 Don't connect Rojo to Dev itself: Dev gets its code from rbxm-pull ([releasing](releasing.md)).
 
 ## Where things go
@@ -63,6 +92,7 @@ repo and read `.env` themselves.
 | `lute analyze` | Lint and type check: selene, luau-lsp, and `lute check` for `.lute/` |
 | `lute build` | Build the place, the managed containers and the bundled deploy patch into `build/` |
 | `lute tests [--cloud] [--filter <text>]` | Run the tests ([writing tests](writing-tests.md)) |
+| `lute clone-dev [--open] [--force]` | Download Dev's latest saved version to `build/dev.rbxl` if your copy is out of date; `--open` opens it in Studio, `--force` discards changes you saved to it ([testing against Dev](#test-against-dev-before-merging)) |
 | `lute ci [--cloud]` | Everything a PR is checked for, stopping at the first failure |
 | `lute patch-dryrun [--place <file>]` | Try the deploy patch locally, without saving or a key |
 | `lute deploy [--commit <sha>] [--force]` | Deploy the code from `main` to the stage `DEPLOY_TO` names, which publishes it. Says what it will publish and asks first; `--force` skips the question ([releasing](releasing.md)) |

@@ -16,7 +16,7 @@ Prod.
 
 | Place | Role | Changed by |
 |---|---|---|
-| User | Your own copy of Dev (or of Prod, before there's a Dev) to work in | You: Rojo + Studio |
+| User | Your own copy of Dev (or of Prod, before there's a Dev) to work in, such as the local file `lute clone-dev` downloads | You: Rojo + Studio |
 | Dev | Where the game comes together | Code: rbxm-pull, from `main` (§4). Art and layout: Team Create |
 | Asset | Package originals | Artists: edit, then Publish to Package |
 | Stable | The candidate players can try | The deploy job only (§7.2) |

@@ -59,7 +59,9 @@ Roblox. Fill in `TEST_PLACE` and `TEST_KEY` to run `lute tests --cloud`.
 The deploy settings (`DEPLOY_TO`, `DEV_PLACE`, `STABLE_PLACE`, `STABLE_KEY`, `PROD_PLACE`,
 `PROD_KEY`) are for trying deploys locally. Point them at **scratch places** with their own
 keys, never the real ones: the real deploy keys belong to CI only
-([releasing](releasing.md#try-the-deploys-on-scratch-places)).
+([releasing](releasing.md#try-the-deploys-on-scratch-places)). The exception is `DEV_PLACE`: the
+commands only ever read it, so it can be the real Dev, as `lute clone-dev` needs
+([add Dev](#add-dev)).
 
 ## Check it works
 
@@ -96,6 +98,12 @@ content along with the code.
    from the same source. If the repo is private, each person also gives the plugin their own
    read-only, fine-grained GitHub token (kept in their plugin settings, never in the place).
    rbxm-delivery's README has the details.
+5. **Let developers clone Dev** (optional), to test their code against it before merging
+   ([getting started](getting-started.md#test-against-dev-before-merging)). Each developer puts
+   `DEV_PLACE` in their `.env`, and a `DEV_KEY` of their own with only `legacy-asset:manage`.
+   That key can't change any place, but it can download every place its owner can see, so own it
+   from an account that only sees this game ([API keys](#2-create-the-api-keys)). It isn't a
+   GitHub secret: CI doesn't use it.
 
 From then on, run **Update All** on packages in Dev and **Save** it before each deploy
 ([releasing](releasing.md#3-deploy)).
