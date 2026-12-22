@@ -12,6 +12,9 @@ Dev → Stable → Prod:  PR → merge → Sync Dev → Deploy → Stable → Re
 
 ## 1. Merge to main
 
+*With Dev*, you can try a branch against a local copy of Dev first, with `lute clone-dev`
+([getting started](getting-started.md#test-against-dev-before-merging)).
+
 Every PR runs the `PR` workflow: format, lint and type checks, the builds, and the tests in
 the cloud. `lute ci` runs the same checks locally.
 
